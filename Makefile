@@ -1,4 +1,4 @@
-.PHONY: build run build-release release
+.PHONY: build run build-release release appcast generate-keys
 
 build:
 	bash ./scripts/build-app.sh
@@ -11,3 +11,9 @@ build-release:
 
 release:
 	bash ./scripts/release.sh $(VERSION)
+
+appcast:
+	bash ./scripts/generate-appcast.sh
+
+generate-keys:
+	bash ./scripts/generate-keys.sh
