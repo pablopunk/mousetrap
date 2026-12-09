@@ -3,6 +3,15 @@
     <channel>
         <title>Mousetrap</title>
         <item>
+            <title>0.6.2</title>
+            <pubDate>Wed, 09 Dec 2026 12:19:11 +0000</pubDate>
+            <sparkle:version>0.6.2</sparkle:version>
+            <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/pablopunk/mousetrap/releases/download/v0.6.2/Mousetrap.zip" length="2388904" type="application/octet-stream" sparkle:edSignature="bSAdebro11/KmsU91n0wPBWn2OskIiC+fcoLRmZ5ARi6QGJFWn9gaC7l40vH4oQYvchfa4SjmZjqiJz0LTK0AQ=="/>
+        </item>
+        <item>
             <title>0.6.1</title>
             <pubDate>Wed, 09 Dec 2026 12:01:31 +0000</pubDate>
             <sparkle:version>0.6.1</sparkle:version>
