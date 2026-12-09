@@ -80,6 +80,18 @@ if [[ "$patchedAccessor" == "1" ]]; then
   swift build -c "$CONFIGURATION"
 fi
 
+fail_unless_keyboard_shortcuts_accessor_finds_contents_resources() {
+  local accessor
+  for accessor in $(find "$ROOT/.build" -name "resource_bundle_accessor.swift" -path "*KeyboardShortcuts*" -path "*$CONFIGURATION*" 2>/dev/null); do
+    if ! grep -qE "Contents/Resources|Bundle\.main\.resourceURL" "$accessor"; then
+      echo "KeyboardShortcuts accessor cannot find Contents/Resources (the app would crash opening settings): $accessor" >&2
+      echo "Build with a newer Swift toolchain (Xcode 26+)." >&2
+      exit 1
+    fi
+  done
+}
+fail_unless_keyboard_shortcuts_accessor_finds_contents_resources
+
 if [[ ! -f "$APP_ICON_FILE" ]]; then
   echo "App icon not found: $APP_ICON_FILE" >&2
   echo "Generate it manually with: ./scripts/generate-icons.sh" >&2
@@ -91,6 +103,11 @@ mkdir -p "$STAGING_APP_DIR/Contents/MacOS"
 mkdir -p "$STAGING_APP_DIR/Contents/Resources"
 
 cp "$EXECUTABLE" "$STAGING_APP_DIR/Contents/MacOS/$EXECUTABLE_NAME"
+
+# SwiftPM stamps the deployment target as the SDK version, so macOS treats the app as old and
+# skips the current system look (rounded menu bar panels, capsule tabs). Stamp the real SDK instead.
+xcrun vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)" \
+  -replace -output "$STAGING_APP_DIR/Contents/MacOS/$EXECUTABLE_NAME" "$EXECUTABLE"
 cp "$APP_ICON_FILE" "$STAGING_APP_DIR/Contents/Resources/$APP_ICON_NAME.icns"
 
 cp "$ROOT"/assets/MenuBarIconTemplate*.png "$STAGING_APP_DIR/Contents/Resources/"
