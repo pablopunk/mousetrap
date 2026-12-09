@@ -60,13 +60,16 @@ swift build -c "$CONFIGURATION"
 
 # Patch SPM's generated KeyboardShortcuts Bundle.module (see KeyboardShortcutsBundleAccessor.swift.template).
 # SPM only checks app-root + hardcoded build dir; Contents/Resources is the sealed location.
+# Swift 6.4+ already looks in Bundle.main.resourceURL and has no buildPath, so it needs no patch.
+patchedAccessor=0
 for accessor in $(find "$ROOT/.build" -name "resource_bundle_accessor.swift" -path "*KeyboardShortcuts*" 2>/dev/null); do
-  grep -q "Contents/Resources" "$accessor" 2>/dev/null && continue
+  grep -qE "Contents/Resources|Bundle\.main\.resourceURL" "$accessor" 2>/dev/null && continue
   echo "Patching KeyboardShortcuts resource bundle accessor: $accessor"
-  buildPath=$(grep -o 'let buildPath = "[^"]*"' "$accessor" | head -1 | sed -E 's/.*"(.*)"/\1/')
+  buildPath=$(grep -o 'let buildPath = "[^"]*"' "$accessor" | head -1 | sed -E 's/.*"(.*)"/\1/' || true)
   sed "s|__BUILD_PATH__|$buildPath|g" "$ROOT/scripts/KeyboardShortcutsBundleAccessor.swift.template" > "$accessor"
+  patchedAccessor=1
 done
-if find "$ROOT/.build" -name "resource_bundle_accessor.swift" -path "*KeyboardShortcuts*" -exec grep -l "Contents/Resources" {} \; 2>/dev/null | grep -q .; then
+if [[ "$patchedAccessor" == "1" ]]; then
   swift build -c "$CONFIGURATION"
 fi
 
