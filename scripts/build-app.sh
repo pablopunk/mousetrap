@@ -83,9 +83,7 @@ mkdir -p "$STAGING_APP_DIR/Contents/Resources"
 cp "$EXECUTABLE" "$STAGING_APP_DIR/Contents/MacOS/$EXECUTABLE_NAME"
 cp "$APP_ICON_FILE" "$STAGING_APP_DIR/Contents/Resources/$APP_ICON_NAME.icns"
 
-if [[ -f "$ROOT/assets/minimal-icon.png" ]]; then
-  cp "$ROOT/assets/minimal-icon.png" "$STAGING_APP_DIR/Contents/Resources/minimal-icon.png"
-fi
+cp "$ROOT"/assets/MenuBarIconTemplate*.png "$STAGING_APP_DIR/Contents/Resources/"
 
 cp "$VERSION_FILE" "$STAGING_APP_DIR/Contents/Resources/VERSION"
 
