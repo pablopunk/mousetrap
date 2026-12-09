@@ -1,0 +1,15 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Mousetrap</title>
+        <item>
+            <title>0.6.0</title>
+            <pubDate>Wed, 09 Dec 2026 12:57:22 +0100</pubDate>
+            <sparkle:version>0.6.0</sparkle:version>
+            <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/pablopunk/mousetrap/releases/download/v0.6.0/Mousetrap.zip" length="2383754" type="application/octet-stream" sparkle:edSignature="obyUvszkdrCI0t0Da1XryAUQ1NbOQuiXRIB94oDs3/AhNnN7USYy43PsKQordKwchzlwSbRadw3fW3DJB8Q0BQ=="/>
+        </item>
+    </channel>
+</rss>

@@ -44,7 +44,7 @@ publish_appcast_on_main_after_release_assets_exist() {
   git checkout -B main origin/main
   RELEASE_VERSION="$VERSION" "$ROOT/scripts/generate-appcast.sh" "$ZIP_PATH"
 
-  if git diff --quiet -- appcast.xml; then
+  if [[ -z "$(git status --porcelain -- appcast.xml)" ]]; then
     echo "appcast.xml already lists $TAG."
     return 0
   fi
