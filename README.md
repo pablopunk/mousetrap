@@ -55,22 +55,15 @@ make run
 
 ## Releases
 
-One-time setup: store notarization credentials in your keychain:
-
-1. Generate an app-specific password at [appleid.apple.com](https://appleid.apple.com) (Sign-In and Security → App-Specific Passwords)
-2. Run:
+Release from a clean `main` that matches `origin/main`:
 
 ```bash
-xcrun notarytool store-credentials "Mousetrap" --apple-id YOUR_APPLE_ID --team-id YOUR_TEAM_ID
+make release VERSION=0.6.0
 ```
 
-It will prompt you for the app-specific password.
+It bumps `VERSION`, commits, tags `v0.6.0` and pushes. The tag starts the `Release` GitHub Action, which builds, signs and notarizes `Mousetrap.app`, publishes the GitHub release, commits the signed `appcast.xml` that Sparkle reads for automatic updates, and updates the Homebrew cask. Run `gh workflow run Release` for a dry run that publishes nothing.
 
-Then release from `main` with a single command:
-
-```bash
-make release VERSION=0.1.0
-```
+Repository secrets: `MACOS_CERT_P12_BASE64` and `MACOS_CERT_PASSWORD` (the "Developer ID Application" identity as p12), `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `SPARKLE_PRIVATE_KEY` (`./scripts/generate-keys.sh -x <file>` exports it from the `mousetrap` keychain account) and `GH_PAT` (contents write on `pablopunk/homebrew-brew`).
 
 ## Acknowledgements
 

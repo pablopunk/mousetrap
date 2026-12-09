@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/release-settings.sh"
+
 VERSION="${1:-}"
 ZIP_PATH="${2:-}"
 
@@ -14,7 +17,7 @@ if [[ ! -f "$ZIP_PATH" ]]; then
   exit 1
 fi
 
-TAP_REPO="${TAP_REPO:-pablopunk/homebrew-brew}"
+TAP_REPO="${TAP_REPO:-$HOMEBREW_TAP_REPOSITORY}"
 TAP_DIR="$(mktemp -d /tmp/mousetrap-homebrew.XXXXXX)"
 CASK_PATH="$TAP_DIR/Casks/mousetrap.rb"
 ZIP_SHA="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
@@ -40,6 +43,9 @@ cask "mousetrap" do
   name "Mousetrap"
   desc "Keyboard-driven mouse control for macOS"
   homepage "https://github.com/pablopunk/mousetrap"
+
+  auto_updates true
+  depends_on macos: ">= :sonoma"
 
   app "Mousetrap.app"
 
