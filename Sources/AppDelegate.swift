@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var unsafeStateTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppUpdater.shared.startIfBundleHasUpdateFeed()
         overlayKeyboardInterceptor.onKey = { [weak self] key in
             self?.handleInterceptedKey(key)
         }

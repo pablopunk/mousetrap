@@ -3,8 +3,7 @@ import AppKit
 @MainActor
 extension NSImage {
     static let menuBarIcon: NSImage = {
-        guard let resourceURL = Bundle.main.url(forResource: "minimal-icon", withExtension: "png"),
-              let image = NSImage(contentsOf: resourceURL) else {
+        guard let image = Bundle.main.image(forResource: "MenuBarIconTemplate") else {
             return NSImage(systemSymbolName: "cursorarrow.click", accessibilityDescription: "Mousetrap") ?? NSImage()
         }
 
