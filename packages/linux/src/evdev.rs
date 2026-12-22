@@ -464,7 +464,11 @@ fn reader(tx: Sender<CaptureEvent>, stop: Arc<AtomicBool>, wake: OwnedFd, heartb
             if let Some(p) = passthrough.as_mut() {
                 p.release_all();
             }
-            std::process::exit(1);
+            // Give the keyboard back first: the delay below must not hold it.
+            for &fd in &grabbed {
+                let _ = ioctl_int(fd, EVIOCGRAB, 0);
+            }
+            crate::exit_after_replies(1);
         }
 
         // SAFETY: pollfds is a valid array of pollfd structs.

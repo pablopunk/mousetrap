@@ -1383,7 +1383,7 @@ pub fn run() -> i32 {
                     last = (beat, Instant::now());
                 } else if last.1.elapsed() > Duration::from_secs(5) {
                     eprintln!("mousetrap: watchdog: main loop stalled; exiting");
-                    std::process::exit(1);
+                    crate::exit_after_replies(1);
                 }
             }
         }
@@ -1428,6 +1428,12 @@ pub fn run() -> i32 {
     app.apply(fx);
     let _ = conn.flush();
     let _ = std::fs::remove_file(ipc::socket_path());
+    // A normal quit already let the tray finish (see `quit`). After a
+    // Wayland error the tray may still be mid-reply: give it time first.
+    if let Some(tray) = app.tray.take() {
+        std::thread::sleep(Duration::from_millis(400));
+        tray.shutdown();
+    }
     match result {
         Ok(()) => 0,
         Err(e) => {

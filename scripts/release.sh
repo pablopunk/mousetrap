@@ -46,7 +46,10 @@ fail_if_tag_exists() {
 
 commit_version_bump() {
   printf '%s\n' "$VERSION" > "$ROOT/VERSION"
-  git add VERSION
+  # The Linux crate reports the same version (a test checks they match).
+  VERSION="$VERSION" perl -0pi -e 's/^version = "[^"]*"/version = "$ENV{VERSION}"/m' "$ROOT/packages/linux/Cargo.toml"
+  VERSION="$VERSION" perl -0pi -e 's/(\nname = "mousetrap"\nversion = )"[^"]*"/$1"$ENV{VERSION}"/' "$ROOT/packages/linux/Cargo.lock"
+  git add VERSION packages/linux/Cargo.toml packages/linux/Cargo.lock
   if git diff --cached --quiet; then
     echo "VERSION already at $VERSION"
   else

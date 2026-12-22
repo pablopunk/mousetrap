@@ -20,6 +20,14 @@ pub mod tray;
 /// The product version, shared with the macOS app (`VERSION`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Exits after a short delay, for failsafes that run while the tray thread
+/// may be answering a DBus call: killing it mid-reply hangs some tray hosts
+/// (AGENTS.md), and 400 ms is enough for in-flight replies to go out.
+pub fn exit_after_replies(code: i32) -> ! {
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    std::process::exit(code);
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
