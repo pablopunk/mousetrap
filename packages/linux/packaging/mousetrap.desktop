@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mousetrap
+Comment=Click anywhere with your keyboard
+Exec=mousetrap open
+Icon=mousetrap
+Terminal=false
+Categories=Utility;Accessibility;
+StartupNotify=false

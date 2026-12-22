@@ -1,0 +1,21 @@
+name: Linux
+
+on:
+  pull_request:
+    paths: ["packages/linux/**", "install.sh", "VERSION", ".github/workflows/linux.yml"]
+  push:
+    branches: [main]
+    paths: ["packages/linux/**", "install.sh", "VERSION", ".github/workflows/linux.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita libxkbcommon git
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cargo test --locked --manifest-path packages/linux/Cargo.toml
+      - name: Build
+        run: cargo build --release --locked --manifest-path packages/linux/Cargo.toml

@@ -12,3 +12,6 @@ Not following these rules have caused bugs in the past, so please do:
 * Hiding the menu bar icon must never make the app unreachable; reopening or reactivating the app must restore `showMenuBarIcon` / `MenuBarExtra` visibility.
 * Sparkle is only active in release builds: `build-app.sh` writes `SUFeedURL`/`SUPublicEDKey` into `Info.plist` when `CONFIGURATION=release`, and `AppUpdater` does nothing without them, so `make run` ("Mousetrap Dev.app") never updates itself.
 * Sign the app without `--deep`: `scripts/embed-sparkle.sh` signs `Sparkle.framework` inside out, as Sparkle requires.
+* Never modify the user's Hyprland (or other compositor/system) configuration without explicit, narrow approval. Mousetrap must not claim global keybindings by itself; keyboard shortcuts are user-defined. The only exception is `install.sh`, which asks first, writes one marked block, undoes it if Hyprland reports an error, and removes it on `--uninstall`.
+* The Linux app is a tray-resident daemon (StatusNotifierItem), like the macOS menu bar app; activation from the tray must work without any compositor keybinds.
+* The Linux daemon must never exit abruptly while a tray host may have in-flight DBus interactions with it; teardown must deliver its DBus replies first and exit on a delay.
