@@ -1,136 +1,129 @@
 # Mousetrap for Linux (Wayland)
 
-Keyboard-driven mouse targeting for Wayland compositors, written in Rust.
+Click anywhere with your keyboard, on Hyprland, Sway and other wlroots-style
+Wayland compositors. It behaves like the macOS app: the same grid, keys,
+timing, settings and tray icon.
 
-A resident daemon draws a fullscreen grid on the focused monitor; you refine
-it with keyboard keys and the final step moves the cursor and clicks. The
-daemon uses an embedded font and icon and works on any compositor with
-`wlr-layer-shell` — Hyprland, sway, river, and most others. Its settings
-window uses GTK 4 and libadwaita, with no compositor or desktop-shell coupling.
+<img width="100%" alt="The grid over two windows" src="screenshots/grid.webp" />
 
-## Architecture
+Press your shortcut, type the key where you want to click, then refine twice
+more. Holding two neighbouring keys targets the edge between them (four keys:
+the corner). The labels follow your keyboard layout and the grid takes your
+Omarchy theme's accent colour.
 
-| Concern | Mechanism |
-|---------|-----------|
-| Overlay window | `wlr-layer-shell` (overlay layer, non-focusable, follows the focused monitor) |
-| Rendering | `wl_shm` + hand-rolled rect/text rasterization (embedded font, no GTK/cairo) |
-| Cursor movement & clicks | Virtual pointer via `/dev/uinput` (kernel input device) |
-| Tray presence | StatusNotifierItem + DBusMenu over DBus (Quickshell, any SNI host) |
-| Keyboard input | evdev + `EVIOCGRAB` while the grid is active — no compositor keybinds |
-| Settings window | GTK 4 + libadwaita, opened from the SNI tray item |
+| Holding G and H previews the edge between them | The second level |
+|---|---|
+| <img alt="Two keys held" src="screenshots/chord.webp" /> | <img alt="Second level" src="screenshots/level2.webp" /> |
 
-## Installing (standard Linux app install)
+## Keys
 
-```bash
-# 1. Binary + launcher entry (user-local; no root needed)
-install -Dm755 target/release/mousetrap ~/.local/bin/mousetrap
-install -Dm644 assets/AppIcon.png ~/.local/share/icons/mousetrap.png
-install -Dm644 packaging/mousetrap.desktop ~/.local/share/applications/mousetrap.desktop
+| Key | Grid | Free mouse |
+|---|---|---|
+| Letters and numbers | Narrow the grid; the third level clicks | — |
+| Backspace | Back a level | — |
+| Return or Space | Click | Click; twice to double click |
+| Shift+Return | Right click | Right click |
+| Arrows | Move the mouse freely | Move |
+| Shift+arrows | Drag | Drag |
+| Escape | Cancel | Cancel |
 
-# 2. systemd user unit: autostarts on login, restarts on crash.
-#    The `app-` prefix is the systemd desktop convention — it is what lets
-#    xdg-desktop-portal resolve this process to the mousetrap.desktop app id.
-install -Dm644 packaging/app-mousetrap.service ~/.config/systemd/user/app-mousetrap.service
-systemctl --user daemon-reload
-systemctl --user enable --now app-mousetrap
-```
+10 seconds without a key (Global timeout in settings) also cancels, and so
+does moving the real mouse, given [input access](#allow-input-access-recommended). While free mouse is on, a ✦ follows the cursor:
 
-`make install-linux` performs all of the steps above. Building and running the
-settings window requires GTK 4.6 and libadwaita 1.4 or newer.
+<img alt="Free mouse indicator" src="screenshots/free-mouse.webp" />
 
-(For a system-wide install, use `/usr/local/bin` and `/usr/local/share/...`
-with the same files.)
-
-The daemon appears in the tray, survives logins via systemd, and the CLI
-revives it through systemd if you quit it from the tray menu.
-
-## Build
+## Install
 
 ```bash
-cargo build --release          # from this directory
-# or from the repo root:
-make build-linux
+make install-linux          # from the repo root: builds, then runs packaging/install.sh
 ```
 
-The result is `target/release/mousetrap` — a single binary.
+It installs `mousetrap` and `mousetrap-settings` into `~/.local/bin`, a desktop
+entry and icon, and the systemd user unit `app-mousetrap.service`, which
+starts Mousetrap with your graphical session. Nothing needs root. Building
+needs Rust, GTK 4.6+, libadwaita 1.4+ and libxkbcommon.
 
-## Usage
+### Pick a shortcut
+
+Mousetrap doesn't claim any keys; you pick the shortcut in your compositor.
+On Hyprland it is a global shortcut:
+
+```lua
+-- hyprland.lua (or Omarchy's bindings.lua)
+hl.bind("SUPER + SHIFT + SPACE", hl.dsp.global("mousetrap:toggle"), { description = "Toggle Mousetrap" })
+```
+
+```ini
+# hyprland.conf
+bind = SUPER SHIFT, SPACE, global, mousetrap:toggle
+```
+
+Elsewhere, bind a key to `mousetrap toggle`. The grid shows your shortcut in
+its hint line, and `mousetrap doctor` checks it.
+
+### Allow input access (recommended)
 
 ```bash
-mousetrap daemon                # start the resident daemon
-mousetrap activate              # show the grid
-mousetrap key-down a            # grid key press
-mousetrap key-up a              # grid key release (commits on release)
-mousetrap key-down right        # enter/move free-mouse mode
-mousetrap key-down shift+enter  # right-click in free-mouse mode
-mousetrap cancel                # dismiss the grid
-mousetrap doctor                # check the runtime environment
-mousetrap init-config           # write ~/.config/mousetrap/config.json
-mousetrap settings              # open the settings window
+sudo install -m644 packaging/70-mousetrap.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Three refinements select the final target; adjacent keys pressed together
-(e.g. `zx`, `aszx`) target midpoints and corners. When the final selection
-commits, the overlay disappears, the cursor warps to the target, and a left
-click is sent.
+This is the Linux counterpart of the macOS Accessibility permission. It lets
+Mousetrap read keys straight from your keyboards while the grid is up, as the
+macOS app's event tap does: open menus in other apps stay open, every key the
+grid doesn't use keeps working (your shortcut toggles the grid off again),
+and moving the real mouse cancels free mouse.
 
-At any point, an arrow key switches to free-mouse mode. Plain arrows move the
-cursor by the configured travel step; `Enter` or `Space` clicks, a second
-press within 250 ms double-clicks, `Shift+Enter` right-clicks, and
-`Shift+Arrow` drags with the left button. `Escape`, a physical mouse move, or
-the global timeout safely ends the mode. Left-clicking the tray icon, or using
-its **Open Settings** menu item, opens the settings window with live controls
-for travel step, timeout, double-click speed, launch at login, and keyboard
-help.
+<img width="100%" alt="An open menu stays open under the grid, and after Escape" src="screenshots/menu-stays-open.webp" />
 
-### /dev/uinput permission
+Without it, Mousetrap still works, by taking the keyboard through the
+compositor instead. That closes open menus, as any focused window would.
+The rule grants access to the person at the seat (`uaccess`), like being in
+the `input` group, which also means programs you run could read your
+keyboard.
 
-Click injection uses a virtual pointer device, which needs write access to
-`/dev/uinput`. This is Mousetrap's equivalent of the macOS Accessibility
-permission. Either add your user to the `input` group, or install a udev
-rule, e.g.:
+## Settings and tray
 
+Clicking the tray icon opens settings; its menu shows the grid or quits.
+Hiding the tray icon is undone by opening Mousetrap again from your app
+launcher (`mousetrap open`).
+
+| | |
+|---|---|
+| <img alt="Settings" src="screenshots/settings.webp" /> | <img alt="Tray menu" src="screenshots/tray.webp" /> |
+
+## Command line
+
+```text
+mousetrap open                 start the daemon if needed, show the tray icon and settings
+mousetrap toggle               show or hide the grid
+mousetrap activate | cancel
+mousetrap key <name> [up]      send a key to the grid: a, shift+return, left, escape…
+mousetrap status               the daemon's state as JSON
+mousetrap settings set <key> <value>
+mousetrap doctor               check this system
+mousetrap quit
 ```
-KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", MODE="0660"
-```
 
-### Optional: compositor keybindings
+## How it works
 
-Mousetrap installs no keybindings — you choose how to trigger it. For
-example, a Hyprland bind calling `mousetrap activate`, with grid keys bound
-to `mousetrap key-down <key>` / `mousetrap key-up <key>`. See the tray and
-input-capture work below for the bind-free flow.
+| | |
+|---|---|
+| Grid | A `wlr-layer-shell` overlay on the focused output that never takes focus or the pointer (like the macOS `NSPanel`), drawn in shared memory at the output's fractional scale |
+| Pointer | `wlr-virtual-pointer`, bound to the grid's output, so coordinates are exact on every monitor |
+| Keys | evdev: keyboards are grabbed while the grid is up; keys the grid doesn't use are passed on through a virtual keyboard. Fallback: an exclusive layer-shell keyboard grab |
+| Shortcut | The XDG GlobalShortcuts portal (`mousetrap:toggle`) |
+| Tray | StatusNotifierItem via `ksni` |
+| Settings | A separate GTK 4 / libadwaita binary, so the resident daemon never loads GTK |
 
-## Status
+Idle, the daemon sleeps (no timers or wakeups) in about 9 MB of RSS, most of
+it its own code. Everything it needs to draw is created when the grid
+appears and freed when it goes away.
 
-- [x] Layer-shell overlay on the focused monitor (multi-monitor safe)
-- [x] Three-step refinement, chord targeting (pairs + 2x2 quads)
-- [x] Cursor warp + click via uinput (udev/input-group permission needed)
-- [x] Tray presence via StatusNotifierItem (SNI) with DBusMenu
-- [x] Keyboard capture via evdev + EVIOCGRAB (no compositor binds needed)
-- [x] Daemon + UNIX-socket IPC (CLI latency ~1ms)
-- [x] Safety nets: watchdog thread, grab self-release, graceful tray Quit
-- [x] Free-mouse movement, single/double/right click, left drag, and safety reset
-- [x] Generic GTK settings window for free-mouse travel, timeout, click speed, launch at login, and About
-
-## Development
+`src/engine.rs` holds the behaviour as a state machine ported from the macOS
+app and is unit tested; `src/daemon.rs` performs its effects on Wayland.
 
 ```bash
-cargo build                     # debug
-cargo test                      # unit tests (grid math, key mapping, uinput)
-cargo build --release           # release binary
-
-# Run the daemon (detached; it registers a tray icon):
-setsid ./target/debug/mousetrap daemon > /tmp/mousetrap.log 2>&1 < /dev/null &
-
-# Synthetic testing without a physical keyboard (clicks disabled):
-python3 - <<'PY'
-import json
-from pathlib import Path
-p = Path.home() / '.config/mousetrap/config.json'
-cfg = json.loads(p.read_text())
-cfg['click_backend'] = 'none'
-p.write_text(json.dumps(cfg, indent=2) + '\n')
-PY
-mousetrap activate && mousetrap key-down a && mousetrap key-up a
+cargo test
+cargo build --release
 ```

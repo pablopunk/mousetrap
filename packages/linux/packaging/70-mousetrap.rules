@@ -1,0 +1,19 @@
+# Mousetrap: give the person logged in at the seat access to keyboards,
+# mice and touchpads, and to /dev/uinput.
+#
+# With it, Mousetrap intercepts the grid keys itself (like the macOS app's
+# event tap) and passes every other key on, so open menus in other apps
+# stay open and your shortcuts keep working while the grid is up. Without
+# it, Mousetrap falls back to a compositor keyboard grab.
+#
+# Note: this lets programs you run read your keyboards, as members of the
+# `input` group can. `uaccess` limits it to the active local session.
+#
+# Install:  sudo install -m644 70-mousetrap.rules /etc/udev/rules.d/
+#           sudo udevadm control --reload && sudo udevadm trigger
+# (must sort before 73-seat-late.rules, which applies uaccess)
+
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

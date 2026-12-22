@@ -86,6 +86,25 @@ fn hyprland_appid() -> String {
         .unwrap_or_else(|| "mousetrap".to_string())
 }
 
+/// The app id the portal knows us by. Hyprland names the shortcut
+/// `<app id>:toggle`, which is what users bind.
+pub const APP_ID: &str = "mousetrap";
+
+fn register_app_id(conn: &Connection) {
+    let Ok(registry) = Proxy::new(
+        conn,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.host.portal.Registry",
+    ) else {
+        return;
+    };
+    let options: HashMap<String, OwnedValue> = HashMap::new();
+    if let Err(e) = registry.call::<_, _, ()>("Register", &(APP_ID, options)) {
+        eprintln!("mousetrap: portal registry: {e}");
+    }
+}
+
 fn set_state(state: &Arc<Mutex<ShortcutState>>, next: ShortcutState) {
     *state.lock().expect("shortcut state mutex") = next;
 }
@@ -111,6 +130,11 @@ fn run(tx: Sender<ShortcutEvent>, state: &Arc<Mutex<ShortcutState>>) -> Result<(
         "org.freedesktop.portal.GlobalShortcuts",
     )
     .map_err(|e| e.to_string())?;
+
+    // Unsandboxed apps tell the portal who they are through the host
+    // Registry (xdg-desktop-portal 1.19+); without an app id it refuses
+    // GlobalShortcuts. Older portals derive it from the systemd unit name.
+    register_app_id(&conn);
 
     // We receive Request::Response signals through a single broad iterator
     // and match each response to its request via the signal's object path

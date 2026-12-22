@@ -55,10 +55,9 @@ make run
 
 ## Linux
 
-A native Linux implementation for Wayland compositors (Hyprland, sway, …)
-lives in [`packages/linux`](packages/linux/README.md): a tray-resident daemon
-with a layer-shell grid, evdev keyboard capture, and uinput clicks — no
-compositor keybindings required. See the [Linux README](packages/linux/README.md).
+Mousetrap also runs on Wayland (Hyprland, Sway and other wlroots-style
+compositors), with the same grid, keys and settings, from the tray. See the
+[Linux README](packages/linux/README.md) to install it.
 
 ## Releases
 

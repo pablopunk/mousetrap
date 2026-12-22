@@ -1,350 +1,159 @@
-//! Tray presence via StatusNotifierItem (SNI) over DBus.
+//! The tray icon (StatusNotifierItem), the Linux counterpart of the macOS
+//! menu bar extra: clicking it opens the settings panel, and its menu
+//! shows the grid, opens settings, or quits.
 //!
-//! Registers `org.kde.StatusNotifierItem-<pid>-1` on the session bus with a
-//! `com.canonical.dbusmenu` menu (Activate / Cancel / Open Settings / Quit),
-//! and registers with the StatusNotifierWatcher so trays like Quickshell's
-//! display it.
-//! Runs on its own thread (zbus blocking API); menu events are forwarded to
-//! the main loop through a calloop channel.
-
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+//! `ksni` owns the DBus side, including re-registering when the tray host
+//! (Waybar, Quickshell, …) restarts. It runs on its own thread; events go to
+//! the daemon's main loop through a calloop channel, so the DBus call that
+//! triggered them is answered right away.
 
 use calloop::channel::Sender;
-use zbus::blocking::{Connection, Proxy};
-use zbus::interface;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use ksni::blocking::TrayMethods;
+use ksni::menu::{MenuItem, StandardItem};
 
-use crate::shortcuts::ShortcutState;
+use crate::theme;
 
-/// Events forwarded from the tray thread to the daemon's main loop.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
-    Activate,
-    Cancel,
-    Quit,
+    ShowGrid,
     OpenSettings,
-    /// User clicked the "Toggle shortcut" menu item.
-    ShortcutHelp,
+    Quit,
 }
 
-const ICON_SIZE: usize = 64;
+pub struct Handle(ksni::blocking::Handle<Tray>);
 
-/// Decode the embedded app icon (straight-alpha RGBA PNG), downscale it
-/// (nearest neighbor), and convert to ARGB32 (network byte order), as
-/// expected by SNI `IconPixmap`.
-fn icon_pixmap() -> Vec<(i32, i32, Vec<u8>)> {
-    let png_bytes: &[u8] = include_bytes!("../assets/AppIcon.png");
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder
-        .read_info()
-        .expect("embedded app icon is a valid png");
-    let mut raw = vec![0; reader.output_buffer_size().expect("icon size known")];
-    let info = reader.next_frame(&mut raw).expect("icon decodes");
-    let (sw, sh) = (info.width as usize, info.height as usize);
-    let src = &raw[..info.buffer_size()];
-
-    let (dw, dh) = if sw >= sh {
-        (ICON_SIZE, (sh * ICON_SIZE / sw).max(1))
-    } else {
-        ((sw * ICON_SIZE / sh).max(1), ICON_SIZE)
-    };
-    let mut bytes = Vec::with_capacity(dw * dh * 4);
-    for y in 0..dh {
-        for x in 0..dw {
-            let sx = x * sw / dw;
-            let sy = y * sh / dh;
-            let p = &src[(sy * sw + sx) * 4..(sy * sw + sx) * 4 + 4];
-            bytes.extend_from_slice(&[p[3], p[0], p[1], p[2]]); // ARGB big-endian
-        }
+impl Handle {
+    /// Remove the icon. Does not wait: the DBus thread finishes on its own.
+    pub fn shutdown(self) {
+        let _ = self.0.shutdown();
     }
-    vec![(dw as i32, dh as i32, bytes)]
 }
 
-pub struct Sni {
-    pixmap: Vec<(i32, i32, Vec<u8>)>,
+pub struct Tray {
     tx: Sender<TrayEvent>,
+    icon: Vec<ksni::Icon>,
 }
 
-#[interface(name = "org.kde.StatusNotifierItem")]
-impl Sni {
-    #[zbus(property)]
-    fn category(&self) -> &str {
-        "ApplicationStatus"
+/// The macOS menu bar template icon, tinted with the theme's foreground.
+fn icon() -> Vec<ksni::Icon> {
+    let bytes: &[u8] = include_bytes!("../assets/TrayIcon.png");
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let Ok(mut reader) = decoder.read_info() else { return Vec::new() };
+    let Some(size) = reader.output_buffer_size() else { return Vec::new() };
+    let mut raw = vec![0; size];
+    let Ok(info) = reader.next_frame(&mut raw) else { return Vec::new() };
+    let channels = info.color_type.samples();
+    let tint = theme::foreground();
+    let (r, g, b) = ((tint.r * 255.0) as u8, (tint.g * 255.0) as u8, (tint.b * 255.0) as u8);
+    let data = raw[..info.buffer_size()]
+        .chunks_exact(channels)
+        .flat_map(|px| {
+            // Template images carry the shape in the alpha channel.
+            let alpha = if channels == 2 || channels == 4 { px[channels - 1] } else { 255 };
+            [alpha, r, g, b] // ARGB32, network byte order
+        })
+        .collect();
+    vec![ksni::Icon { width: info.width as i32, height: info.height as i32, data }]
+}
+
+impl ksni::Tray for Tray {
+    fn id(&self) -> String {
+        "mousetrap".into()
     }
 
-    #[zbus(property)]
-    fn id(&self) -> &str {
-        "mousetrap"
+    fn title(&self) -> String {
+        "Mousetrap".into()
     }
 
-    #[zbus(property)]
-    fn title(&self) -> &str {
-        "Mousetrap"
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.icon.clone()
     }
 
-    #[zbus(property)]
-    fn status(&self) -> &str {
-        "Active"
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip { title: "Mousetrap".into(), description: "Click anywhere with your keyboard".into(), ..Default::default() }
     }
 
-    #[zbus(property)]
-    fn window_id(&self) -> i32 {
-        0
-    }
-
-    #[zbus(property)]
-    fn item_is_menu(&self) -> bool {
-        false
-    }
-
-    #[zbus(property)]
-    fn menu(&self) -> OwnedObjectPath {
-        OwnedObjectPath::try_from("/MenuBar").expect("valid path")
-    }
-
-    #[zbus(property)]
-    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        self.pixmap.clone()
-    }
-
-    fn activate(&self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.tx.send(TrayEvent::OpenSettings);
     }
-}
 
-/// DBusMenu layout: (id, properties, children-as-variants).
-type Layout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
-
-fn insert_prop(
-    props: &mut HashMap<String, OwnedValue>,
-    key: &str,
-    value: impl Into<Value<'static>>,
-) {
-    let owned = OwnedValue::try_from(value.into()).expect("own our own values");
-    props.insert(key.to_string(), owned);
-}
-
-fn item(id: i32, label: &str, is_separator: bool) -> OwnedValue {
-    let mut props = HashMap::new();
-    if is_separator {
-        insert_prop(&mut props, "type", "separator");
-    } else {
-        insert_prop(&mut props, "label", label.to_string());
+    fn menu(&self) -> Vec<MenuItem<Self>> {
+        vec![
+            StandardItem {
+                label: "Show Grid".into(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.tx.send(TrayEvent::ShowGrid);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Settings…".into(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.tx.send(TrayEvent::OpenSettings);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            MenuItem::Separator,
+            StandardItem {
+                label: "Quit Mousetrap".into(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.tx.send(TrayEvent::Quit);
+                }),
+                ..Default::default()
+            }
+            .into(),
+        ]
     }
-    insert_prop(&mut props, "enabled", true);
-    insert_prop(&mut props, "visible", true);
-    let layout: Layout = (id, props, Vec::new());
-    OwnedValue::try_from(Value::from(layout)).expect("own our own values")
-}
 
-pub struct Menu {
-    tx: Sender<TrayEvent>,
-    /// Current shortcut registration state (labels the menu item).
-    shortcut_state: Arc<Mutex<ShortcutState>>,
-}
-
-fn shortcut_label(state: &ShortcutState) -> String {
-    match state {
-        ShortcutState::Unavailable(_) => "Set toggle shortcut…".to_string(),
-        ShortcutState::Registering => "Set toggle shortcut…".to_string(),
-        ShortcutState::Registered { trigger, .. } if !trigger.is_empty() => {
-            format!("Shortcut: {trigger}")
-        }
-        ShortcutState::Registered { .. } => "Set toggle shortcut…".to_string(),
+    fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
+        // Keep the service up: the host may be restarting, and ksni
+        // re-registers when it is back.
+        eprintln!("mousetrap: tray host offline ({reason:?}); waiting for it to come back");
+        true
     }
 }
 
-/// Show shortcut setup through the standard freedesktop notification
-/// service. This deliberately lives outside the overlay: setup information
-/// must not cover the screen, focus an app, or capture keyboard input.
-pub fn notify_shortcut_setup(state: ShortcutState) {
-    std::thread::spawn(move || {
-        if let Err(e) = send_shortcut_notification(&state) {
-            eprintln!("mousetrap: cannot show shortcut notification: {e}");
-        }
-    });
-}
-
-fn send_shortcut_notification(state: &ShortcutState) -> Result<(), zbus::Error> {
-    let (summary, body) = match state {
-        ShortcutState::Unavailable(reason) => (
-            "Mousetrap shortcut unavailable",
-            format!("This compositor does not provide global shortcuts.\n\n{reason}"),
-        ),
-        ShortcutState::Registering => (
-            "Mousetrap shortcut",
-            "Registering the toggle action with the compositor…".to_string(),
-        ),
-        ShortcutState::Registered { trigger, .. } if !trigger.is_empty() => (
-            "Mousetrap shortcut",
-            format!(
-                "Current toggle shortcut: {trigger}\n\nChange it in your system shortcut settings."
-            ),
-        ),
-        ShortcutState::Registered { appid, .. } => (
-            "Set Mousetrap toggle shortcut",
-            format!("Bind your preferred keys to this Hyprland action:\n{appid}:toggle"),
-        ),
-    };
-
-    let conn = Connection::session()?;
-    let notifications = Proxy::new(
-        &conn,
-        "org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications",
-    )?;
-    let hints: HashMap<String, OwnedValue> = HashMap::new();
-    let _: u32 = notifications.call(
-        "Notify",
-        &(
-            "Mousetrap",
-            0u32,
-            "mousetrap",
-            summary,
-            body,
-            Vec::<String>::new(),
-            hints,
-            10_000i32,
-        ),
-    )?;
-    Ok(())
-}
-
-#[interface(name = "com.canonical.dbusmenu")]
-impl Menu {
-    fn get_layout(
-        &self,
-        _parent_id: i32,
-        _recursion_depth: i32,
-        _property_names: Vec<String>,
-    ) -> (u32, Layout) {
-        let label = self
-            .shortcut_state
-            .lock()
-            .map(|state| shortcut_label(&state))
-            .unwrap_or_else(|_| "Toggle shortcut".to_string());
-        let children = vec![
-            item(1, "Show grid", false),
-            item(2, "Cancel grid / free mouse", false),
-            item(7, "Open Settings", false),
-            item(5, &label, false),
-            item(4, "", true),
-            item(3, "Quit", false),
-        ];
-        let mut root_props = HashMap::new();
-        insert_prop(&mut root_props, "children-display", "submenu");
-        let root: Layout = (0, root_props, children);
-        (1, root)
-    }
-
-    fn get_group_properties(
-        &self,
-        _ids: Vec<i32>,
-        _property_names: Vec<String>,
-    ) -> Vec<(i32, HashMap<String, OwnedValue>)> {
-        Vec::new()
-    }
-
-    fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
-        if event_id != "clicked" {
-            return;
-        }
-        let event = match id {
-            1 => TrayEvent::Activate,
-            2 => TrayEvent::Cancel,
-            3 => TrayEvent::Quit,
-            7 => TrayEvent::OpenSettings,
-            5 => TrayEvent::ShortcutHelp,
-            _ => return,
-        };
-        let _ = self.tx.send(event);
-    }
-
-    fn event_group(&self, _events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
-        Vec::new()
-    }
-
-    fn about_to_show(&self, _id: i32) -> bool {
-        false
-    }
-
-    fn about_to_show_group(&self, _ids: Vec<i32>) -> (Vec<i32>, Vec<i32>) {
-        (Vec::new(), Vec::new())
-    }
-}
-
-/// Start the tray on its own thread. The caller gets the thread handle;
-/// the tray never returns unless the bus connection fails.
-pub fn spawn(tx: Sender<TrayEvent>, shortcut_state: Arc<Mutex<ShortcutState>>) {
-    std::thread::spawn(move || {
-        if let Err(e) = run(tx, shortcut_state) {
+/// Show the tray icon. `None` when there is no session bus.
+pub fn spawn(tx: Sender<TrayEvent>) -> Option<Handle> {
+    let tray = Tray { tx, icon: icon() };
+    // Without a StatusNotifierWatcher yet (bar not started) ksni would fail;
+    // assume it will appear and let ksni register when it does.
+    match tray.assume_sni_available(true).spawn() {
+        Ok(handle) => Some(Handle(handle)),
+        Err(e) => {
             eprintln!("mousetrap: tray unavailable: {e}");
+            None
         }
-    });
+    }
 }
 
-/// Open the generic GTK settings application outside the daemon's Wayland
-/// event loop. GTK's application ID makes repeated launches present the
-/// existing settings window instead of creating duplicates.
+/// The settings window's binary, installed next to `mousetrap`.
+fn settings_binary() -> std::path::PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("mousetrap-settings")))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| "mousetrap-settings".into())
+}
+
+/// Open the settings window and wait for it to close. GTK's single-instance
+/// application id brings an open window to the front instead.
+pub fn run_settings() -> i32 {
+    match std::process::Command::new(settings_binary()).status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("mousetrap: cannot open settings ({}): {e}", settings_binary().display());
+            1
+        }
+    }
+}
+
+/// Open the settings window without blocking the daemon.
 pub fn launch_settings() {
     std::thread::spawn(|| {
-        let executable =
-            std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("mousetrap"));
-        match std::process::Command::new(executable)
-            .arg("settings")
-            .status()
-        {
-            Ok(status) if status.success() => {}
-            Ok(status) => eprintln!("mousetrap: settings launcher failed ({status})"),
-            Err(e) => eprintln!("mousetrap: cannot open settings panel: {e}"),
-        }
+        let _ = run_settings();
     });
-}
-
-fn run(
-    tx: Sender<TrayEvent>,
-    shortcut_state: Arc<Mutex<ShortcutState>>,
-) -> Result<(), zbus::Error> {
-    let conn = Connection::session()?;
-    let service_name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
-    conn.request_name(service_name.as_str())?;
-
-    let sni = Sni {
-        pixmap: icon_pixmap(),
-        tx: tx.clone(),
-    };
-    let menu = Menu { tx, shortcut_state };
-    conn.object_server().at("/StatusNotifierItem", sni)?;
-    conn.object_server().at("/MenuBar", menu)?;
-
-    // Register with the StatusNotifierWatcher, retrying until a tray host
-    // is present (the tray may start after us).
-    let watcher = Proxy::new(
-        &conn,
-        "org.kde.StatusNotifierWatcher",
-        "/StatusNotifierWatcher",
-        "org.kde.StatusNotifierWatcher",
-    )?;
-    let mut registered = false;
-    loop {
-        if !registered {
-            match watcher.call::<_, _, ()>("RegisterStatusNotifierItem", &(service_name.clone(),)) {
-                Ok(()) => {
-                    registered = true;
-                }
-                Err(e) => {
-                    eprintln!("mousetrap: tray host not available yet ({e}); retrying");
-                    std::thread::sleep(Duration::from_secs(5));
-                }
-            }
-        } else {
-            // Idle: keep the thread alive; the blocking connection serves
-            // incoming method calls on its internal executor.
-            std::thread::sleep(Duration::from_secs(5));
-        }
-    }
 }
