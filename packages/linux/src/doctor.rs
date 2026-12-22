@@ -36,7 +36,7 @@ pub fn run_checks() -> Vec<Check> {
             format!("{} keyboard(s) and /dev/uinput: keys are intercepted without stealing focus", access.keyboards)
         } else {
             "no access to keyboards or /dev/uinput: Mousetrap falls back to a keyboard grab that closes \
-             open menus in other apps. Install packaging/70-mousetrap.rules (see the README) and log in again"
+             open menus in other apps. Run the installer again to allow input access"
                 .into()
         },
     });

@@ -386,7 +386,7 @@ fn reader(tx: Sender<CaptureEvent>, stop: Arc<AtomicBool>, wake: OwnedFd, heartb
     let keyboards: Vec<&Device> = devices.iter().filter(|d| d.kind == Kind::Keyboard).collect();
     if keyboards.is_empty() {
         let _ = tx.send(CaptureEvent::Failed(
-            "no keyboard is accessible (install packaging/70-mousetrap.rules)".into(),
+            "no keyboard is accessible (run the installer again to allow input access)".into(),
         ));
         return;
     }

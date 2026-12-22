@@ -30,4 +30,4 @@ test-linux:
 	cargo test --manifest-path $(LINUX_MANIFEST)
 
 install-linux: build-linux
-	bash ./packages/linux/packaging/install.sh
+	bash ./install.sh

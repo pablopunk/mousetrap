@@ -88,8 +88,7 @@ fn build_window(app: &adw::Application) {
             .title("Input access needed")
             .subtitle(
                 "Without access to your keyboards, Mousetrap grabs the keyboard through the compositor, \
-                 which closes open menus in other apps. Install the udev rule from the README \
-                 (packaging/70-mousetrap.rules) and log in again.",
+                 which closes open menus in other apps. Run the installer again to allow input access.",
             )
             .build();
         banner.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));

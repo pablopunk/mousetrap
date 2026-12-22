@@ -2,10 +2,10 @@ name: Linux
 
 on:
   pull_request:
-    paths: ["packages/linux/**", "VERSION", ".github/workflows/linux.yml"]
+    paths: ["packages/linux/**", "install.sh", "VERSION", ".github/workflows/linux.yml"]
   push:
     branches: [main]
-    paths: ["packages/linux/**", "VERSION", ".github/workflows/linux.yml"]
+    paths: ["packages/linux/**", "install.sh", "VERSION", ".github/workflows/linux.yml"]
 
 jobs:
   test:
