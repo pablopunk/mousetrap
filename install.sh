@@ -128,7 +128,11 @@ fetch() {
     fi
     local arch asset url
     arch="$(uname -m)"
-    [ "$arch" = "x86_64" ] || die "Mousetrap has no $arch build yet; build it from source (see packages/linux in the repo)."
+    case "$arch" in
+        x86_64 | aarch64) ;;
+        arm64) arch=aarch64 ;;
+        *) die "Mousetrap has no $arch build yet; build it from source (see packages/linux in the repo)." ;;
+    esac
     asset="mousetrap-linux-$arch.tar.gz"
     if [ -n "${MOUSETRAP_URL:-}" ]; then
         url="$MOUSETRAP_URL"

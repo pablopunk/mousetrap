@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: ["packages/linux/**", "install.sh", "VERSION", ".github/workflows/linux.yml"]
+  # The release workflow calls this for the tarballs it attaches.
+  workflow_call:
 
 jobs:
   test:
@@ -17,5 +19,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test
         run: cargo test --locked --manifest-path packages/linux/Cargo.toml
+
+  # Built on Ubuntu 24.04 rather than Arch so the binaries need an older glibc
+  # and run on more distributions (Arch, Fedora, Ubuntu 24.04 and newer).
+  package:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libadwaita-1-dev libxkbcommon-dev
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - name: Build
         run: cargo build --release --locked --manifest-path packages/linux/Cargo.toml
+      - name: Package
+        run: |
+          name="mousetrap-linux-${{ matrix.arch }}"
+          out="$PWD/dist/mousetrap"
+          mkdir -p "$out"
+          cp packages/linux/target/release/mousetrap packages/linux/target/release/mousetrap-settings \
+            packages/linux/assets/AppIcon.png packages/linux/packaging/* "$out/"
+          tar -czf "dist/$name.tar.gz" -C dist mousetrap
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mousetrap-linux-${{ matrix.arch }}
+          path: dist/mousetrap-linux-*.tar.gz*

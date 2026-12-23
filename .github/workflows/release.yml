@@ -87,37 +87,22 @@ jobs:
           [[ -n "${SIGNING_KEYCHAIN:-}" ]] && security delete-keychain "$SIGNING_KEYCHAIN" || true
           rm -f "$RUNNER_TEMP/sparkle-private-key"
 
-  # The Linux build, attached to the release the macOS job publishes.
-  # install.sh downloads it from the latest release.
+  # The Linux builds, attached to the release the macOS job publishes.
+  # install.sh downloads them from the latest release.
   linux:
-    needs: release
+    uses: ./.github/workflows/linux.yml
+
+  linux-publish:
+    needs: [release, linux]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    container: archlinux:latest
     env:
-      PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel rust gtk4 libadwaita libxkbcommon git github-cli
-      - uses: actions/checkout@v4
-      - name: Build
-        run: cargo build --release --locked --manifest-path packages/linux/Cargo.toml
-      - name: Package
-        run: |
-          out="$PWD/dist/mousetrap"
-          mkdir -p "$out"
-          cp packages/linux/target/release/mousetrap packages/linux/target/release/mousetrap-settings \
-            packages/linux/assets/AppIcon.png packages/linux/packaging/* "$out/"
-          tar -czf dist/mousetrap-linux-x86_64.tar.gz -C dist mousetrap
-          (cd dist && sha256sum mousetrap-linux-x86_64.tar.gz > mousetrap-linux-x86_64.tar.gz.sha256)
-      - name: Keep the build (dry run)
-        if: env.PUBLISH != 'true'
-        uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: mousetrap-linux-dry-run
-          path: dist/mousetrap-linux-x86_64.tar.gz*
+          pattern: mousetrap-linux-*
+          merge-multiple: true
+          path: dist
       - name: Attach to the release
-        if: env.PUBLISH == 'true'
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          gh release upload "$GITHUB_REF_NAME" dist/mousetrap-linux-x86_64.tar.gz dist/mousetrap-linux-x86_64.tar.gz.sha256 --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/mousetrap-linux-* --clobber --repo "$GITHUB_REPOSITORY"
